@@ -10,7 +10,7 @@
   "scripts": {
     "dev": "next dev -p 5174",
     "build": "next build",
-    "start": "next start -p ${PORT:-3020}",
+    "start": "next start -H ${HOST:-127.0.0.1} -p ${PORT:-3020}",
     "check": "node scripts/check.mjs"
   },
   "dependencies": {
