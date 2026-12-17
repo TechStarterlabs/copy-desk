@@ -1,0 +1,238 @@
+# TSL Copy Desk
+
+The Starter Labs copy team's workspace. For each brand it holds the brief, the brand guidelines, an AI chat that
+already knows the brand, and AI audits of the brand's website. It looks and signs in exactly like the CRO Audit tool: the same clay UI, the same Google sign-in.
+
+- **Admins** manage: **Brands** (one table: create, edit, assign people in the row, filter by person; above it
+  *Needs attention* — active brands with no one assigned, no brief or no guidelines — and *Workload*, active brands
+  per member; both filter the table), **Chat**, and **Team** (people and assignments). Admins don't have audits.
+- **Admins see the team's conversations:** brand page → *Chat about this brand* (or picking a brand for a new chat)
+  turns the left sidebar into *Chats · {brand}*: every conversation about that brand, chat title with who held it
+  below. Opening one shows the same (title, owner underneath) and is read-only: only its owner can continue, rename or
+  delete it. *New chat* or leaving Chat goes back to the admin's own chats. Members never see each other's chats.
+- **Stop.** Any running AI work can be stopped: a chat reply (the send button turns into Stop; Esc works too; what was
+  already written is kept and marked "You stopped this reply here", or, if nothing was written yet, nothing is saved
+  and the message goes back in the box), a guideline job (brand page or the Brands list; the brand keeps what it had)
+  and an audit (its owner; results finished so far are kept, status *Stopped*). Stopping cancels the AI request
+  itself, closes the website reader and starts no further AI calls. A request that had already reached the AI may
+  still be billed for what it produced, so its budget reservation is kept.
+- **Members** work inside one brand, picked in the **top bar** (only their Active, assigned brands, searchable by brand
+  or client once there are more than 4; ⌘K / Ctrl+K opens it; ⓘ shows its brief and guidelines). The sidebar has **Chat** (with the chat history of that brand only), **Audit checklist** and
+  **Team** (who's on that brand). Switching brand switches all of it; opening a chat of another brand switches the
+  top bar to that brand. The choice is remembered per person on the device.
+- **Chat.** Each chat is about one brand. Replies are written in two steps: **generate** (system prompt plus the
+  brand's brief, guidelines and latest audit), then **refine** (a second pass that applies the output rules). Chats
+  are private to the person who started them.
+- **Audits.** Pick tasks (brand analysis, competitor analysis, content audit, hero banner review, blog topics, SEO,
+  technical, performance, page speed) and press Generate. The app reads the real website and the AI writes one
+  structured, text-only result per task. See [Audits](#audits).
+- The old **checklist** is hidden (audits replaced it). Its tables and API are kept, so nothing was lost.
+
+Stack: Next.js 16 (App Router, plain JavaScript), PostgreSQL through `pg` (no ORM), and OpenRouter for the model.
+
+## Run it locally
+
+You need Node 20+ and PostgreSQL (Homebrew is fine).
+
+```bash
+createdb tsl_copy
+cp .env.example .env      # fill in OPENROUTER_API_KEY and GOOGLE_CLIENT_ID
+npm install
+npm run dev               # http://localhost:5174
+```
+
+The tables are created automatically when the app starts (see [Database](#database)).
+
+**Google sign-in on localhost.** The OAuth client used by the CRO Audit tool must list `http://localhost:5174`
+under *Authorized JavaScript origins*. To add it, open Google Cloud Console → APIs & Services → Credentials, then the
+client whose ID is `GOOGLE_CLIENT_ID`. Until you do, Google shows **Error 400: origin_mismatch**. The change can take
+a few minutes to work.
+
+## Who can sign in: `server/allowlist.js`
+
+This file is the only place to add, remove or re-role people. It is synced into the `users` table every time the
+server starts, so restart after you edit it. People you remove are signed out and kept as inactive: their chats,
+ticks and assignments stay. Sign-in also requires a verified Google account on `ALLOWED_EMAIL_DOMAIN`.
+`tech@thestarterlabs.com` is always an admin; that is enforced in code.
+
+| | Admin | Member |
+|---|---|---|
+| Brands | All brands and statuses; create, edit, delete | Only Active brands they're assigned to |
+| Team page and assignments | Yes | No |
+| Audits | None (API returns 403; use View as member) | Run and read audits on their brands; delete their own |
+| Chat | Own chats; can see the pre-refine draft; can **read** everyone's chats about a brand | Own chats, per selected brand |
+
+Roles are checked on the server for every request. Anything a member may not see returns 404. Admins can switch
+**View as member** (user menu) to see the app exactly as a writer does, and the server applies member rules while
+it's on.
+
+## Prompts: `prompts/`
+
+| File | Used for | When empty |
+|---|---|---|
+| `prompts/system.md` | The system prompt for the generate step | The model gets a one-line framing plus the brand context |
+| `prompts/output-rules.md` | The rules the refine step applies to every reply | The refine step is skipped (one model call per message) |
+
+Both files are read fresh for every message, so editing them needs no restart. HTML comments (`<!-- … -->`) are
+ignored, so the instructions at the top of each file never reach the model.
+
+The model always receives a brand context block: the brand name, client, website, brief, the brand guidelines, a
+short summary of the brand's latest audit (last 60 days), and who is asking. It also receives up to the last 40 messages of the chat. The model is set by `MODEL` in
+`.env`. When output rules exist, people see only the refined reply streaming in, and admins can open
+**View draft** under a reply to compare. If the refine step fails, the draft is shown instead, with a note.
+
+Every reply is logged on the server with its cost, e.g. `[chat] name@… · Brand · generate+refine · 3.1s · $0.0004 · ₹0.04`.
+
+## Checklist items: `server/checklist-items.js` (hidden)
+
+The checklist is no longer shown: audit tasks replaced it. The tables, the API and this file are kept.
+
+This file defines the predefined items every brand gets. Ticks are stored against each item's `key`, so:
+
+- you can rename an item's label safely;
+- if you change or remove a key, existing ticks on that item stop counting.
+
+New items appear on every brand immediately.
+
+## Brand guidelines
+
+Each brand can have one guideline PDF (table `brand_guidelines`, stored in Postgres). The New brand form asks what the
+admin already has:
+
+- **I have nothing.** Give the website. `server/siteCrawler.js` opens it in headless Chromium (Playwright) and reads up
+  to `CRAWL_MAX_PAGES` pages (default 6). It measures the colours and fonts the site really uses and finds the logo.
+  `server/guidelineAi.js` then writes the brief and a structured guideline, and `server/guidelinePdf.js` prints it as
+  an A4 PDF.
+- **I have both.** Upload the PDF and write the brief. If the brief is left empty, the AI writes it from the PDF.
+- **I have one of them.** PDF only: the AI reads it and writes the brief. Notes only: the AI turns them into a PDF.
+
+Rules:
+
+- **Nothing is invented.** Colours and fonts are kept only if they were measured on the site or written in the source.
+  Anything the source doesn't say goes under "To confirm with the client".
+- **A person's brief is never overwritten.** The AI writes the brief only when it is empty or was written by the AI
+  itself. The brand page marks AI briefs with "Written by AI · check it".
+- **Jobs run in the app process,** one per brand and two at a time. The brand page polls for progress. If the server
+  restarts mid-job, the job is marked failed and can be retried.
+- **The chatbot reads the guideline:** a summary of the AI-made guideline, or the first 12,000 characters of an
+  uploaded PDF.
+
+Uploads are limited to `GUIDELINE_MAX_PDF_MB` (default 20). Scanned PDFs with no text are accepted and viewable, but
+are flagged because the chatbot can't read them.
+
+The crawler refuses private and internal addresses, also after redirects. `ALLOW_PRIVATE_URLS=true` turns that off,
+for local testing only.
+
+**The server needs Chromium:** run `npx playwright install chromium` once after `npm ci`. On a bare Linux VPS, use
+`npx playwright install --with-deps chromium`.
+
+## AI costs and limits: `server/aiBudget.js`
+
+Every request to the AI goes through three checks before it is sent:
+
+- **Claude Haiku only.** If `MODEL` in .env isn't a Haiku model, every AI request is refused.
+- **₹6 per request at most** (`AI_MAX_INR_PER_CALL`). The worst-case cost is worked out from the prompt size and the
+  output limit; a request that could cost more is refused. A normal chat reply or guideline costs ₹0.2–0.5.
+- **₹20 per day in total** (`AI_DAILY_BUDGET_INR`, India time). Each request reserves its worst case, which is then
+  replaced by the real billed cost (table `ai_usage`). When the next request would pass the limit, the chat and the
+  guideline jobs show "The AI is paused for today" until midnight.
+
+Prices are Haiku 5.5's on OpenRouter: $0.10 per million input tokens and $0.50 per million output tokens
+(`MODEL_PRICE_INPUT_PER_M`, `MODEL_PRICE_OUTPUT_PER_M`). Today's spend:
+`SELECT sum(cost_usd) * 96 AS inr FROM ai_usage WHERE at > now() - interval '1 day';`
+
+## Audits
+
+Members pick audit tasks for the selected brand (**Audit checklist**) and press **Generate**. Admins have no access. The tasks live in `server/audit-tasks.js`;
+edit that file to rename, regroup or add tasks. An audit (`server/audits.js`) runs in the background:
+
+1. **Real data first.** The brand's website is read with headless Chromium (up to `AUDIT_MAX_PAGES`, default 6): copy,
+   headings, the hero, on-page SEO facts, response headers and load timings. The technical audit also checks up to
+   40 internal links. Competitor home pages are read only when the person gives them (up to 3). The page speed
+   tasks call Google PageSpeed Insights.
+2. **One Haiku call per task,** three at a time, then one call for the overall summary. Each result has a title,
+   overview, measured facts, findings, detailed analysis, issues, recommendations, suggested improvements, sources
+   and an output summary.
+3. **No fabrication.** The AI gets only the evidence. Every source is checked against the pages that were really
+   fetched, and anything else is dropped. A task that can't be measured, such as page speed without a PageSpeed key
+   or competitors that couldn't be opened, says so and doesn't call the AI. Measured facts are computed by the server,
+   not the AI.
+
+Results are text only (no PDF). People can **Copy as text**. Everyone on the brand sees its audits; only the person
+who ran an audit can delete it. Admins' chats don't get audit summaries in their context. Each person can run one audit at a time, and the server runs two at a
+time.
+
+Cost: about ₹0.2–0.3 per task plus ₹0.07 for the summary (a 3-task audit cost ₹0.83 in testing). Before starting,
+the worst case of the whole audit is checked against what's left of today's ₹20 limit.
+
+**PageSpeed Insights needs `PAGESPEED_API_KEY`** (free). Create it in Google Cloud Console → APIs & Services →
+Credentials → Create API key, and enable the *PageSpeed Insights API*. Without a key, Google's shared allowance is
+usually used up (HTTP 429), so the *Page speed* task reports "couldn't measure". The *Performance* audit still works
+from the server's own timings.
+
+## Database
+
+The app uses plain SQL (`server/db.js`). The schema lives in the `MIGRATIONS` array, which only ever grows: to change
+the schema, append a new migration and never edit an old one. Pending migrations run once at start-up
+(`instrumentation.js`), and the applied version is stored in `schema_migrations`. In development, restart
+`npm run dev` after adding a migration.
+
+## Tests: `npm run check`
+
+`npm run check` runs about 100 end-to-end API checks against the running dev server:
+
+- auth, CSRF and roles;
+- brands, assignments and view-as-member;
+- checklist rules (hidden in the UI, API kept);
+- audits: roles, validation, CSRF and the budget gate (and with `--ai`, one real SEO audit);
+- chat privacy and access, and real streamed replies including the refine step;
+- brand guidelines: roles, uploads, viewing and downloading, plus one real notes → PDF job.
+
+It signs in by creating short-lived sessions directly in the **local** database, and works on its own
+`zz-check …` brands. Afterwards it puts back any assignments it changed and deletes everything it created. It refuses
+to run against a non-local database or with `NODE_ENV=production`.
+
+By default it skips the checks that call the AI, so it costs nothing. `npm run check -- --ai` also runs a few real
+replies and one guideline job (about ₹1, which counts toward the daily limit).
+
+## Production: automation.thestarterlabs.com/copy-desk
+
+Live on the Hostinger VPS next to the CRO Audit tool, deployed the same way.
+
+| | |
+|---|---|
+| URL | https://automation.thestarterlabs.com/copy-desk/ |
+| Code on the server | `/var/www/apps/copy-desk` (git checkout of `main`) |
+| App | PM2 `copy-desk`, `127.0.0.1:3016` (`/var/www/apps/PORTS.txt`) |
+| Database | Docker `copy-desk-db` (Postgres 18), `127.0.0.1:5444`, password in the server's `.env.db` |
+| Nginx | `/etc/nginx/automation.d/copy-desk.conf`, inside the `automation` server block |
+| Access | the app's own Google sign-in and allowlist; no Nginx password |
+
+**Auto-deploy.** Every push to `main` runs `.github/workflows/deploy.yml`, which SSHes into the VPS and runs
+`scripts/deploy.sh`: fetch `main`, start the database container, `npm ci`, install Chromium, `npm run build`
+(with `BASE_PATH=/copy-desk`), `pm2 reload copy-desk`. The job needs the repository secrets `VPS_HOST`, `VPS_USER`
+and `VPS_SSH_KEY`; until they are set it skips. Run a deploy by hand on the server with
+`bash /var/www/apps/copy-desk/scripts/deploy.sh`.
+
+**Server settings** live in `/var/www/apps/copy-desk/.env` (never committed): `NODE_ENV=production`, `PORT=3016`,
+`BASE_PATH=/copy-desk`, `DATABASE_URL`, and the keys from `.env.example`. After changing a key, run the deploy script
+(or `pm2 reload copy-desk --update-env`; `BASE_PATH` changes need a rebuild).
+
+`https://automation.thestarterlabs.com` is already an authorized origin for the Google client this app shares with the
+CRO Audit tool, and it covers `/copy-desk` too. In production, session cookies are `Secure` and scoped to `/copy-desk`.
+
+Logs: `pm2 logs copy-desk`.
+
+## Layout
+
+```
+app/              pages and API routes (app/api/**/route.js)
+components/       UI (clay components shared with the CRO Audit look)
+lib/              browser helpers: api.js (fetch + CSRF header), markdown.jsx, format.js
+server/           db.js (migrations), auth.js, http.js (route wrapper), brands.js, chats.js, llm.js (OpenRouter),
+                  aiBudget.js, prompts.js, allowlist.js, guidelines.js (+ guidelineAi, guidelinePdf),
+                  siteCrawler.js, audits.js, audit-tasks.js, pagespeed.js, checklist.js (hidden)
+prompts/          system.md, output-rules.md
+scripts/check.mjs the API test pass
+public/           brand assets
+```

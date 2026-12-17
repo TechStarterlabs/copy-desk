@@ -1,0 +1,27 @@
+{
+  "name": "tsl-copy-desk",
+  "version": "0.1.0",
+  "private": true,
+  "description": "TSL Copy Desk: brands, checklists and a brand-scoped AI chat for The Starter Labs copy team",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "next dev -p 5174",
+    "build": "next build",
+    "start": "next start -p ${PORT:-3020}",
+    "check": "node scripts/check.mjs"
+  },
+  "dependencies": {
+    "@fontsource-variable/nunito": "^5.3.1",
+    "@fontsource-variable/quicksand": "^5.3.1",
+    "google-auth-library": "^11.4.0",
+    "next": "^16.5.1",
+    "pg": "^8.23.1",
+    "playwright": "^1.65.2",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "unpdf": "^3.0.0"
+  }
+}

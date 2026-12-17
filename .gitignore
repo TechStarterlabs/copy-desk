@@ -1,0 +1,19 @@
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+.DS_Store
+*.log
+data/
+*.db
+*.db-*
+.env.db
+# Local Claude Code tooling and deploy playbooks stay out of the repo
+.claude/
+TSL_*Deploy_Playbook_*.md
+*.thestarterlabs.com.md
+_archive/
+.next/
+next-env.d.ts
+.shot-tmp.mjs
