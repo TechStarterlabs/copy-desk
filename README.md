@@ -32,7 +32,7 @@ Stack: Next.js 16 (App Router, plain JavaScript), PostgreSQL through `pg` (no OR
 
 ## Run it locally
 
-You need Node 20+ and PostgreSQL (Homebrew is fine).
+You need Node 20.19+ (Prisma 7's minimum) and PostgreSQL (Homebrew is fine).
 
 ```bash
 createdb tsl_copy
@@ -41,14 +41,15 @@ npm install
 npm run dev               # http://localhost:5174
 ```
 
-The tables are created automatically when the app starts (see [Database](#database)).
+`npm install` also generates the Prisma client, and `npm run dev` applies any pending migrations before it starts
+(see [Database](#database)).
 
 **Google sign-in on localhost.** The OAuth client used by the CRO Audit tool must list `http://localhost:5174`
 under *Authorized JavaScript origins*. To add it, open Google Cloud Console → APIs & Services → Credentials, then the
 client whose ID is `GOOGLE_CLIENT_ID`. Until you do, Google shows **Error 400: origin_mismatch**. The change can take
 a few minutes to work.
 
-## Who can sign in: `server/allowlist.js`
+## Who can sign in: `src/server/auth/allowlist.js`
 
 This file is the only place to add, remove or re-role people. It is synced into the `users` table every time the
 server starts, so restart after you edit it. People you remove are signed out and kept as inactive: their chats,
@@ -99,9 +100,9 @@ New items appear on every brand immediately.
 Each brand can have one guideline PDF (table `brand_guidelines`, stored in Postgres). The New brand form asks what the
 admin already has:
 
-- **I have nothing.** Give the website. `server/siteCrawler.js` opens it in headless Chromium (Playwright) and reads up
+- **I have nothing.** Give the website. `src/server/web/siteCrawler.js` opens it in headless Chromium (Playwright) and reads up
   to `CRAWL_MAX_PAGES` pages (default 6). It measures the colours and fonts the site really uses and finds the logo.
-  `server/guidelineAi.js` then writes the brief and a structured guideline, and `server/guidelinePdf.js` prints it as
+  `src/server/ai/guidelineWriter.js` then writes the brief and a structured guideline, and `src/server/pdf/guidelinePdf.js` prints it as
   an A4 PDF.
 - **I have both.** Upload the PDF and write the brief. If the brief is left empty, the AI writes it from the PDF.
 - **I have one of them.** PDF only: the AI reads it and writes the brief. Notes only: the AI turns them into a PDF.
@@ -126,7 +127,7 @@ for local testing only.
 **The server needs Chromium:** run `npx playwright install chromium` once after `npm ci`. On a bare Linux VPS, use
 `npx playwright install --with-deps chromium`.
 
-## AI costs and limits: `server/aiBudget.js`
+## AI costs and limits: `src/server/ai/budget.js`
 
 Every request to the AI goes through three checks before it is sent:
 
@@ -143,8 +144,8 @@ Prices are Haiku 5.5's on OpenRouter: $0.10 per million input tokens and $0.50 p
 
 ## Audits
 
-Members pick audit tasks for the selected brand (**Audit checklist**) and press **Generate**. Admins have no access. The tasks live in `server/audit-tasks.js`;
-edit that file to rename, regroup or add tasks. An audit (`server/audits.js`) runs in the background:
+Members pick audit tasks for the selected brand (**Audit checklist**) and press **Generate**. Admins have no access. The tasks live in `src/server/catalog/audit-tasks.js`;
+edit that file to rename, regroup or add tasks. An audit (`src/server/services/audits.js`) runs in the background:
 
 1. **Real data first.** The brand's website is read with headless Chromium (up to `AUDIT_MAX_PAGES`, default 6): copy,
    headings, the hero, on-page SEO facts, response headers and load timings. The technical audit also checks up to
@@ -172,10 +173,29 @@ from the server's own timings.
 
 ## Database
 
-The app uses plain SQL (`server/db.js`). The schema lives in the `MIGRATIONS` array, which only ever grows: to change
-the schema, append a new migration and never edit an old one. Pending migrations run once at start-up
-(`instrumentation.js`), and the applied version is stored in `schema_migrations`. In development, restart
-`npm run dev` after adding a migration.
+The app talks to Postgres through **Prisma ORM** (Prisma 7 with the `pg` driver adapter). The models are in
+`prisma/schema.prisma`; the client is created once in `src/server/db/prisma.js`, and every query lives in a service
+under `src/server/`. The generated client (`src/generated/prisma`) is not committed: `npm install`, `npm run dev` and
+`npm run build` all run `prisma generate`.
+
+| Command | What it does |
+|---|---|
+| `npm run db:migrate` | Applies pending migrations (`prisma migrate deploy`). `npm run dev` and the deploy script run it for you. |
+| `npm run db:migrate:create -- --name what_changed` | After editing `schema.prisma`, writes a new migration in `prisma/migrations/` and applies it locally. |
+| `npm run db:studio` | Opens Prisma Studio to browse the local data. |
+
+Rules:
+
+- **Never edit a migration that has been deployed.** Change `schema.prisma`, then create a new migration and commit it.
+- **`0_init` is the old hand-written schema**, copied verbatim from the plain-SQL migrations the app used before Prisma.
+  It keeps the CHECK constraints and the case-insensitive unique indexes (brand names, custom checklist labels),
+  which Prisma's schema language can't express; Prisma leaves them alone.
+- **Existing databases are baselined automatically.** `scripts/db-migrate.mjs` notices a database that was set up by the
+  old migrations (it has `schema_migrations` at version 8 and no `_prisma_migrations`), marks `0_init` as already
+  applied without running it, then applies the rest. `1_drop_legacy_schema_migrations` removes the old version table.
+  No data is touched.
+- At start-up (`src/instrumentation.js` → `src/server/startup.js`) the app only tidies up (expired sessions, jobs
+  interrupted by a restart) and syncs the allowlist. If the tables are missing it says to run `npm run db:migrate`.
 
 ## Tests: `npm run check`
 
@@ -209,7 +229,8 @@ Live on the Hostinger VPS next to the CRO Audit tool, deployed the same way.
 | Access | the app's own Google sign-in and allowlist; no Nginx password |
 
 **Auto-deploy.** Every push to `main` runs `.github/workflows/deploy.yml`, which SSHes into the VPS and runs
-`scripts/deploy.sh`: fetch `main`, start the database container, `npm ci`, install Chromium, `npm run build`
+`scripts/deploy.sh`: fetch `main`, start the database container, `npm ci` (which generates the Prisma client),
+`npm run db:migrate`, install Chromium, `npm run build`
 (with `BASE_PATH=/copy-desk`), `pm2 reload copy-desk`. The job needs the repository secrets `VPS_HOST`, `VPS_USER`
 and `VPS_SSH_KEY`; until they are set it skips. Run a deploy by hand on the server with
 `bash /var/www/apps/copy-desk/scripts/deploy.sh`.
@@ -226,13 +247,33 @@ Logs: `pm2 logs copy-desk`.
 ## Layout
 
 ```
-app/              pages and API routes (app/api/**/route.js)
-components/       UI (clay components shared with the CRO Audit look)
-lib/              browser helpers: api.js (fetch + CSRF header), markdown.jsx, format.js
-server/           db.js (migrations), auth.js, http.js (route wrapper), brands.js, chats.js, llm.js (OpenRouter),
-                  aiBudget.js, prompts.js, allowlist.js, guidelines.js (+ guidelineAi, guidelinePdf),
-                  siteCrawler.js, audits.js, audit-tasks.js, pagespeed.js, checklist.js (hidden)
-prompts/          system.md, output-rules.md
-scripts/check.mjs the API test pass
-public/           brand assets
+prisma/
+  schema.prisma           the data model (Prisma)
+  migrations/             SQL migrations, applied in order (never edit a deployed one)
+prisma.config.js          Prisma CLI settings (schema, migrations, DATABASE_URL)
+src/
+  app/                    Next.js pages and API routes (app/api/**/route.js), global CSS
+  components/
+    ui/                   the shared UI kit: Button, Badge, Banner, Card, Field, TextInput, Segmented, Modal,
+                          Select, Avatar, Toast… Import from '@/components/ui'.
+    layout/               app shell, sidebar, sign-in, user menu, the Root provider
+    brands/ chat/ audits/ checklist/ member/ team/
+                          feature components, built from ui/
+  lib/                    browser helpers: api.js (fetch + CSRF header), format.js, markdown.jsx, cx.js
+  server/
+    db/                   prisma.js (the client), bootstrap.js (start-up tidy-up, allowlist sync), errors.js
+    auth/                 session.js, google.js (sign-in), roles.js, pageUser.js, allowlist.js
+    http/                 route.js (API route wrapper: auth, CSRF, errors), errors.js (HttpError)
+    services/             brands, team, chats, audits, guidelines, checklist (hidden): all database access
+    ai/                   llm.js (OpenRouter), budget.js, prompts.js, guidelineWriter.js
+    web/                  siteCrawler.js (Playwright), pagespeed.js, urlSafety.js
+    pdf/                  guidelinePdf.js
+    catalog/              audit-tasks.js, checklist-items.js
+    utils/                ids.js, stop.js
+    config.js, startup.js
+  instrumentation.js      runs server/startup.js once per Node process
+  generated/prisma/       the generated Prisma client (not committed)
+prompts/                  system.md, output-rules.md
+scripts/                  check.mjs (the API test pass), db-migrate.mjs, deploy.sh
+public/                   brand assets
 ```
