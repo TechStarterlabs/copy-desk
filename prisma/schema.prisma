@@ -1,0 +1,256 @@
+// Copy Desk database schema (PostgreSQL), used by Prisma Client (src/server/db/prisma.js).
+//
+// Models and fields are camelCase in code and map onto the existing snake_case tables and columns (@@map / @map),
+// so the production data needs no changes.
+//
+// Not expressible in this file, and kept in the migration SQL instead (Prisma leaves them alone):
+//   - CHECK constraints on the status/role text columns (allowed values are listed next to each field)
+//   - the case-insensitive unique indexes brands_name_unique (lower(name)) and
+//     checklist_custom_label (brand_id, lower(label))
+//
+// Changing the schema: edit this file, then `npm run db:migrate:create -- --name what_changed` (creates a migration in
+// prisma/migrations and applies it locally). Never edit a migration that has shipped.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+/// People who can sign in. Synced from src/server/auth/allowlist.js on every start-up.
+model User {
+  id          Int       @id @default(autoincrement())
+  /// Always lower-case.
+  email       String    @unique
+  name        String
+  designation String    @default("")
+  /// 'admin' | 'member'
+  role        String
+  /// false = removed from the allowlist (data kept, can't sign in)
+  active      Boolean   @default(true)
+  /// Google account id, set on first sign-in
+  googleSub   String?   @unique @map("google_sub")
+  avatarUrl   String?   @map("avatar_url")
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  lastLoginAt DateTime? @map("last_login_at") @db.Timestamptz(6)
+
+  sessions             Session[]
+  memberships          BrandMember[]         @relation("MemberUser")
+  assignmentsMade      BrandMember[]         @relation("MemberAssignedBy")
+  brandsCreated        Brand[]               @relation("BrandCreatedBy")
+  brandsUpdated        Brand[]               @relation("BrandUpdatedBy")
+  chats                Chat[]
+  audits               Audit[]
+  guidelinesUpdated    BrandGuideline[]
+  checklistCustomItems ChecklistCustomItem[]
+  checklistTicks       ChecklistTick[]
+
+  @@map("users")
+}
+
+/// A signed-in browser. Only a SHA-256 of the cookie value is stored.
+model Session {
+  tokenHash    String   @id @map("token_hash")
+  userId       Int      @map("user_id")
+  /// An admin testing the member experience (enforced on the server)
+  viewAsMember Boolean  @default(false) @map("view_as_member")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  expiresAt    DateTime @map("expires_at") @db.Timestamptz(6)
+  userAgent    String?  @map("user_agent")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([userId], map: "sessions_user")
+  @@map("sessions")
+}
+
+model Brand {
+  id              Int      @id @default(autoincrement())
+  /// Unique, case-insensitive (brands_name_unique, in the migration SQL)
+  name            String
+  client          String   @default("")
+  brief           String   @default("")
+  /// 'manual' | 'ai'. An AI-written brief may be rewritten by the AI; a person's never is.
+  briefSource     String   @default("manual") @map("brief_source")
+  website         String   @default("")
+  /// 'active' | 'fulfilled' | 'rejected'
+  status          String   @default("active")
+  createdById     Int?     @map("created_by")
+  updatedById     Int?     @map("updated_by")
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+  statusChangedAt DateTime @default(now()) @map("status_changed_at") @db.Timestamptz(6)
+
+  createdBy            User?                 @relation("BrandCreatedBy", fields: [createdById], references: [id], onUpdate: NoAction)
+  updatedBy            User?                 @relation("BrandUpdatedBy", fields: [updatedById], references: [id], onUpdate: NoAction)
+  members              BrandMember[]
+  guideline            BrandGuideline?
+  chats                Chat[]
+  audits               Audit[]
+  checklistCustomItems ChecklistCustomItem[]
+  checklistTicks       ChecklistTick[]
+
+  @@map("brands")
+}
+
+/// Who is assigned to which brand.
+model BrandMember {
+  brandId      Int      @map("brand_id")
+  userId       Int      @map("user_id")
+  assignedById Int?     @map("assigned_by")
+  assignedAt   DateTime @default(now()) @map("assigned_at") @db.Timestamptz(6)
+
+  brand      Brand @relation(fields: [brandId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  user       User  @relation("MemberUser", fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  assignedBy User? @relation("MemberAssignedBy", fields: [assignedById], references: [id], onUpdate: NoAction)
+
+  @@id([brandId, userId])
+  @@index([userId], map: "brand_members_user")
+  @@map("brand_members")
+}
+
+/// One per brand: an uploaded or AI-made guideline PDF, the AI's structured guideline, and the AI job's progress.
+model BrandGuideline {
+  brandId      Int       @id @map("brand_id")
+  pdf          Bytes?
+  pdfName      String?   @map("pdf_name")
+  pdfSize      Int?      @map("pdf_size")
+  /// 'upload' | 'website' | 'brief'
+  pdfOrigin    String?   @map("pdf_origin")
+  /// Text read from an uploaded PDF (for the AI and the chat)
+  pdfText      String?   @map("pdf_text")
+  /// Website the guideline was generated from
+  sourceUrl    String?   @map("source_url")
+  /// Structured guideline written by the AI
+  data         Json?
+  /// 'idle' | 'working' | 'error'
+  jobStatus    String    @default("idle") @map("job_status")
+  /// 'website' | 'pdf' | 'brief'
+  jobKind      String?   @map("job_kind")
+  jobStage     String?   @map("job_stage")
+  jobError     String?   @map("job_error")
+  jobStartedAt DateTime? @map("job_started_at") @db.Timestamptz(6)
+  costUsd      Decimal?  @map("cost_usd") @db.Decimal(12, 6)
+  updatedById  Int?      @map("updated_by")
+  updatedAt    DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  brand     Brand @relation(fields: [brandId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  updatedBy User? @relation(fields: [updatedById], references: [id], onUpdate: NoAction)
+
+  @@map("brand_guidelines")
+}
+
+/// A brand-scoped chat. It belongs to the person who started it.
+model Chat {
+  id        Int      @id @default(autoincrement())
+  userId    Int      @map("user_id")
+  brandId   Int      @map("brand_id")
+  title     String   @default("")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  user     User          @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  brand    Brand         @relation(fields: [brandId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  messages ChatMessage[]
+
+  @@index([brandId], map: "chats_brand")
+  @@index([userId, updatedAt(sort: Desc)], map: "chats_user")
+  @@map("chats")
+}
+
+model ChatMessage {
+  id        Int      @id @default(autoincrement())
+  chatId    Int      @map("chat_id")
+  /// 'user' | 'assistant'
+  role      String
+  content   String
+  /// Generate-step output, when the refine step rewrote it
+  draft     String?
+  /// The output rules were applied
+  refined   Boolean  @default(false)
+  /// The reply hit the output-token limit
+  truncated Boolean  @default(false)
+  /// The person stopped the reply; content is what was written so far
+  stopped   Boolean  @default(false)
+  model     String?
+  costUsd   Decimal? @map("cost_usd") @db.Decimal(12, 6)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  chat Chat @relation(fields: [chatId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([chatId, id], map: "chat_messages_chat")
+  @@map("chat_messages")
+}
+
+/// Every request to the AI, for the daily spending limit (src/server/ai/aiBudget.js). A row starts as a worst-case
+/// reservation (estimated) and is replaced by the billed cost when the request ends.
+model AiUsage {
+  id           BigInt   @id @default(autoincrement())
+  at           DateTime @default(now()) @db.Timestamptz(6)
+  label        String?
+  model        String?
+  costUsd      Decimal  @default(0) @map("cost_usd") @db.Decimal(12, 6)
+  estimated    Boolean  @default(false)
+  inputTokens  Int?     @map("input_tokens")
+  outputTokens Int?     @map("output_tokens")
+
+  @@index([at], map: "ai_usage_at")
+  @@map("ai_usage")
+}
+
+/// A website/brand audit: the tasks picked, the real data's results (text only) and the summary.
+model Audit {
+  id          Int       @id @default(autoincrement())
+  brandId     Int       @map("brand_id")
+  userId      Int?      @map("user_id")
+  tasks       String[]
+  url         String?
+  competitors String[]  @default([])
+  /// 'working' | 'done' | 'error' | 'stopped'
+  status      String    @default("working")
+  stage       String?
+  results     Json      @default("[]")
+  summary     Json?
+  error       String?
+  costUsd     Decimal?  @map("cost_usd") @db.Decimal(12, 6)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  finishedAt  DateTime? @map("finished_at") @db.Timestamptz(6)
+
+  brand Brand @relation(fields: [brandId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  user  User? @relation(fields: [userId], references: [id], onUpdate: NoAction)
+
+  @@index([brandId, createdAt(sort: Desc)], map: "audits_brand")
+  @@map("audits")
+}
+
+/// Hidden checklist (replaced by audits; kept so nothing is lost). A brand's own extra items.
+model ChecklistCustomItem {
+  id          Int      @id @default(autoincrement())
+  brandId     Int      @map("brand_id")
+  /// Unique per brand, case-insensitive (checklist_custom_label, in the migration SQL)
+  label       String
+  createdById Int?     @map("created_by")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  brand     Brand @relation(fields: [brandId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  createdBy User? @relation(fields: [createdById], references: [id], onUpdate: NoAction)
+
+  @@map("checklist_custom_items")
+}
+
+/// Hidden checklist: who ticked which item. itemKey is 'p:<key>' (predefined) or 'c:<custom item id>'.
+model ChecklistTick {
+  brandId  Int      @map("brand_id")
+  itemKey  String   @map("item_key")
+  doneById Int?     @map("done_by")
+  doneAt   DateTime @default(now()) @map("done_at") @db.Timestamptz(6)
+
+  brand  Brand @relation(fields: [brandId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  doneBy User? @relation(fields: [doneById], references: [id], onUpdate: NoAction)
+
+  @@id([brandId, itemKey])
+  @@map("checklist_ticks")
+}

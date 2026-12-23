@@ -27,6 +27,8 @@ const PREFIX = 'zz-check ';
 if (process.env.NODE_ENV === 'production') throw new Error('Refusing to run with NODE_ENV=production.');
 const dbHost = new URL(DATABASE_URL.replace(/^postgres(ql)?:/, 'http:')).hostname;
 if (!['localhost', '127.0.0.1', '::1', ''].includes(dbHost)) throw new Error(`Refusing to run against a non-local database (${dbHost}).`);
+// 5444 is production's port (scripts/deploy.sh). Through an SSH tunnel it looks local, so refuse it by port too.
+if (new URL(DATABASE_URL.replace(/^postgres(ql)?:/, 'http:')).port === '5444') throw new Error('Refusing to run against port 5444 (the production database, e.g. through an SSH tunnel).');
 
 const db = new pg.Client({ connectionString: DATABASE_URL });
 await db.connect();
