@@ -509,7 +509,7 @@ html[data-theme='dark'] .btn-danger {
   width: 130px;
 }
 .team-table col.c-act {
-  width: 150px;
+  width: 230px;
 }
 .cell-act {
   text-align: right;
@@ -2879,4 +2879,68 @@ html[data-theme='dark'] .btn-danger {
 .composer-send.composer-stop:hover:not(:disabled) {
   transform: none;
   color: var(--red);
+}
+
+/* ---------- Brand knowledge (components/brands/KnowledgeCard.jsx) ---------- */
+.brand-layout .knowledge-card {
+  grid-column: 1 / -1;
+}
+.knowledge-body {
+  position: relative;
+}
+.knowledge-body.is-collapsed {
+  max-height: 340px;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(to bottom, #000 70%, transparent);
+  mask-image: linear-gradient(to bottom, #000 70%, transparent);
+}
+.knowledge-toggle {
+  margin-top: 8px;
+}
+.knowledge-sources {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line, rgba(0, 0, 0, 0.08));
+}
+.knowledge-sources ul {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.knowledge-sources li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.link-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.knowledge-editor {
+  min-height: 56vh;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13px;
+  line-height: 1.55;
+}
+.knowledge-source-text {
+  max-height: 70vh;
+  overflow: auto;
+}
+.knowledge-inline {
+  padding: 14px 16px;
+  border-radius: var(--r-md);
+  background: var(--well);
+  box-shadow: var(--pressed-sm);
+  max-height: 42vh;
+  overflow: auto;
 }

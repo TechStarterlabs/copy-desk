@@ -4,6 +4,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { brandsApi, guidelinesApi } from '@/lib/api.js';
 import { Avatar, buttonClass, IconButton, Modal, Select } from '@/components/ui';
+import { KnowledgeInline } from '@/components/brands/KnowledgeCard.jsx';
 
 // The member experience runs inside one selected brand. This holds the member's brands (the server decides which: the
 // Active ones they're assigned to) and which one is selected. Chat, the chat history, the audit checklist and the team
@@ -83,6 +84,10 @@ function BrandInfo({ brand, onClose }) {
         <div>
           <span className="field-label">Brief</span>
           {brand.brief ? <div className="brand-info-brief">{brand.brief}</div> : <p className="muted">No brief yet. Ask your copy supervisor.</p>}
+        </div>
+        <div>
+          <span className="field-label">Brand knowledge</span>
+          <KnowledgeInline brandId={brand.id} />
         </div>
         <div>
           <span className="field-label">Brand guidelines</span>

@@ -5,8 +5,9 @@
 // development, scripts/deploy.sh in production). This only:
 //   1. checks the tables exist (a clear message instead of a crash when the migrations haven't been run),
 //   2. tidies up: expired sessions, and AI jobs that were running when the server last stopped (they can't finish),
-//   3. syncs src/server/auth/allowlist.js into users.
-import { normalizedAllowlist } from '@/server/auth/allowlist.js';
+//   3. adds the people in src/server/auth/allowlist.js who are not in users yet (a starting list: after that, admins
+//      manage people on the Team page), and keeps the permanent admin active and admin.
+import { normalizedAllowlist, PERMANENT_ADMIN } from '@/server/auth/allowlist.js';
 import { isMissingTable } from './errors.js';
 import { prisma } from './prisma.js';
 
@@ -20,22 +21,18 @@ async function tidyUp() {
 }
 
 /**
- * Makes users match the allowlist: adds new people, updates names/designations/roles, and deactivates (and signs out)
- * anyone no longer listed. Their data stays.
+ * Seeds users from the allowlist file: people who are not in the database yet are added. Anyone already there (active
+ * or removed) is left exactly as the Team page last set them. The permanent admin is always active and admin.
  */
 export async function syncAllowlist() {
   const list = normalizedAllowlist();
-  const emails = list.map((p) => p.email);
-  return prisma.$transaction(async (tx) => {
-    for (const p of list) {
-      const data = { name: p.name, designation: p.designation, role: p.role, active: true };
-      await tx.user.upsert({ where: { email: p.email }, create: { email: p.email, ...data }, update: data });
-    }
-    const removed = await tx.user.findMany({ where: { active: true, email: { notIn: emails } }, select: { email: true } });
-    if (removed.length) await tx.user.updateMany({ where: { email: { in: removed.map((u) => u.email) } }, data: { active: false } });
-    await tx.session.deleteMany({ where: { user: { active: false } } });
-    return { listed: list.length, admins: list.filter((p) => p.role === 'admin').length, deactivated: removed.map((u) => u.email) };
-  });
+  const known = new Set((await prisma.user.findMany({ where: { email: { in: list.map((p) => p.email) } }, select: { email: true } })).map((u) => u.email));
+  const added = list.filter((p) => !known.has(p.email));
+  if (added.length) await prisma.user.createMany({ data: added.map((p) => ({ ...p, active: true })), skipDuplicates: true });
+  await prisma.user.updateMany({ where: { email: PERMANENT_ADMIN }, data: { active: true, role: 'admin' } });
+  await prisma.session.deleteMany({ where: { user: { active: false } } });
+  const [people, admins] = await Promise.all([prisma.user.count({ where: { active: true } }), prisma.user.count({ where: { active: true, role: 'admin' } })]);
+  return { people, admins, added: added.map((p) => p.email) };
 }
 
 /** Resolves when the database is usable. Runs the start-up work once per process; a failure is retried next time. */
@@ -50,7 +47,7 @@ export function ready() {
         throw e;
       }
       const s = await syncAllowlist();
-      console.log(`[db] PostgreSQL ready · allowlist: ${s.listed} people (${s.admins} admins)${s.deactivated.length ? ` · deactivated: ${s.deactivated.join(', ')}` : ''}`);
+      console.log(`[db] PostgreSQL ready · team: ${s.people} people (${s.admins} admins)${s.added.length ? ` · added from allowlist.js: ${s.added.length}` : ''}`);
       return s;
     })().catch((e) => {
       g.__copyDeskReady = null; // let the next request try again

@@ -1,9 +1,7 @@
-// Who can sign in to Copy Desk, and with which role. This file is the ONLY place to add, remove or change people:
-// it is synced into the `users` table every time the server starts (src/server/db/bootstrap.js → syncAllowlist).
+// The STARTING list of who can sign in to Copy Desk. People are managed by admins on the Team page (add, edit,
+// remove); this file only seeds a database: at start-up, anyone below who is not in the `users` table yet is added
+// (src/server/db/bootstrap.js → syncAllowlist). Editing or deleting a line here changes nobody who already exists.
 //
-//  • Add someone: add a line below and restart the server.
-//  • Remove someone: delete their line and restart. They are signed out and can no longer sign in; their
-//    conversations, checklist ticks and brand assignments are kept in the database (just inactive).
 //  • Role rule: supervisor-level designations and above are 'admin'; everyone else is 'member'.
 //  • tech@thestarterlabs.com is always admin. That is enforced in code (PERMANENT_ADMIN below), so it can't be
 //    removed or demoted from here, even by mistake.

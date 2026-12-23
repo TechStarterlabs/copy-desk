@@ -32,14 +32,19 @@ Stack: Next.js 16 (App Router, plain JavaScript), PostgreSQL through `pg` (no OR
 
 ## Run it locally
 
-You need Node 20.19+ (Prisma 7's minimum) and PostgreSQL (Homebrew is fine).
+You need Node 20.19+ (Prisma 7's minimum). Postgres comes with the project: `npm run db:local` runs one on port 5432
+with nothing to install (its data is kept in `.local-db/`, not committed).
 
 ```bash
-createdb tsl_copy
 cp .env.example .env      # fill in OPENROUTER_API_KEY and GOOGLE_CLIENT_ID
 npm install
-npm run dev               # http://localhost:5174
+npm run db:local          # terminal 1: local Postgres (leave it running)
+npm run dev               # terminal 2: http://localhost:5174
 ```
+
+**Work with the real data.** `npm run db:pull-prod` replaces the local database with a copy of production, read over
+SSH (set `PROD_SSH=root@<vps address>` in `.env`; your SSH config supplies the key). Production is only read. Run
+`npm run dev` afterwards: it applies any newer migrations to the copy.
 
 `npm install` also generates the Prisma client, and `npm run dev` applies any pending migrations before it starts
 (see [Database](#database)).
@@ -49,12 +54,15 @@ under *Authorized JavaScript origins*. To add it, open Google Cloud Console → 
 client whose ID is `GOOGLE_CLIENT_ID`. Until you do, Google shows **Error 400: origin_mismatch**. The change can take
 a few minutes to work.
 
-## Who can sign in: `src/server/auth/allowlist.js`
+## Who can sign in: the Team page
 
-This file is the only place to add, remove or re-role people. It is synced into the `users` table every time the
-server starts, so restart after you edit it. People you remove are signed out and kept as inactive: their chats,
-ticks and assignments stay. Sign-in also requires a verified Google account on `ALLOWED_EMAIL_DOMAIN`.
-`tech@thestarterlabs.com` is always an admin; that is enforced in code.
+Admins manage people on the **Team** page: **Add person** (name, work email, designation, Admin or Member), edit, or
+remove. Sign-in also requires a verified Google account on `ALLOWED_EMAIL_DOMAIN`. Removed people are signed out and
+kept as inactive: their chats, ticks and assignments stay, and adding the same email again brings them back.
+`tech@thestarterlabs.com` is always an admin and can't be removed; admins can't remove or demote themselves.
+
+`src/server/auth/allowlist.js` is only the starting list: at start-up, anyone in it who isn't in the database yet is
+added. Editing or deleting a line there changes nobody who already exists.
 
 | | Admin | Member |
 |---|---|---|
@@ -127,6 +135,22 @@ for local testing only.
 **The server needs Chromium:** run `npx playwright install chromium` once after `npm ci`. On a bare Linux VPS, use
 `npx playwright install --with-deps chromium`.
 
+## Brand knowledge
+
+Each brand can have **brand knowledge**: what the team already learned working on it (voice, language rules, key
+messages, facts, approved copy, client feedback, open questions). It is markdown of up to 20,000 characters, shown on
+the brand page and in the member's "About this brand", and **the chat reads it before every reply** (about 4,000
+tokens, a few paise per reply). Admins edit it on the brand page.
+
+It is usually condensed from longer **source files** (e.g. "Brand Knowledge Files" exported from the writers' past
+ChatGPT or Claude chats). The full files are stored too (`brand_knowledge_sources`), readable on the brand page, but
+never sent to the AI whole.
+
+**Bulk import:** `npm run import:knowledge -- <folder> [--dry-run]` creates or updates brands from a folder holding
+`manifest.json`, `out/<key>.meta.json` + `out/<key>.knowledge.md` and `raw/<source files>` (format at the top of
+`scripts/import-knowledge.mjs`). It never replaces a brief a person wrote, only adds members, and is safe to re-run.
+Keep the folder out of git: it is client material.
+
 ## AI costs and limits: `src/server/ai/budget.js`
 
 Every request to the AI goes through three checks before it is sent:
@@ -195,7 +219,7 @@ Rules:
   applied without running it, then applies the rest. `1_drop_legacy_schema_migrations` removes the old version table.
   No data is touched.
 - At start-up (`src/instrumentation.js` → `src/server/startup.js`) the app only tidies up (expired sessions, jobs
-  interrupted by a restart) and syncs the allowlist. If the tables are missing it says to run `npm run db:migrate`.
+  interrupted by a restart) and adds anyone from allowlist.js who is missing. If the tables are missing it says to run `npm run db:migrate`.
 
 ## Tests: `npm run check`
 
@@ -226,7 +250,7 @@ Live on the Hostinger VPS next to the CRO Audit tool, deployed the same way.
 | App | PM2 `copy-desk`, `127.0.0.1:3016` (`/var/www/apps/PORTS.txt`) |
 | Database | Docker `copy-desk-db` (Postgres 18), `127.0.0.1:5444`, password in the server's `.env.db` |
 | Nginx | `/etc/nginx/automation.d/copy-desk.conf`, inside the `automation` server block |
-| Access | the app's own Google sign-in and allowlist; no Nginx password |
+| Access | the app's own Google sign-in, people managed on the Team page; no Nginx password |
 
 **Auto-deploy.** Every push to `main` runs `.github/workflows/deploy.yml`, which SSHes into the VPS and runs
 `scripts/deploy.sh`: fetch `main`, start the database container, `npm ci` (which generates the Prisma client),
@@ -261,10 +285,10 @@ src/
                           feature components, built from ui/
   lib/                    browser helpers: api.js (fetch + CSRF header), format.js, markdown.jsx, cx.js
   server/
-    db/                   prisma.js (the client), bootstrap.js (start-up tidy-up, allowlist sync), errors.js
+    db/                   prisma.js (the client), bootstrap.js (start-up tidy-up, allowlist seed), errors.js
     auth/                 session.js, google.js (sign-in), roles.js, pageUser.js, allowlist.js
     http/                 route.js (API route wrapper: auth, CSRF, errors), errors.js (HttpError)
-    services/             brands, team, chats, audits, guidelines, checklist (hidden): all database access
+    services/             brands, team, knowledge, chats, audits, guidelines, checklist (hidden): all database access
     ai/                   llm.js (OpenRouter), budget.js, prompts.js, guidelineWriter.js
     web/                  siteCrawler.js (Playwright), pagespeed.js, urlSafety.js
     pdf/                  guidelinePdf.js
@@ -274,6 +298,7 @@ src/
   instrumentation.js      runs server/startup.js once per Node process
   generated/prisma/       the generated Prisma client (not committed)
 prompts/                  system.md, output-rules.md
-scripts/                  check.mjs (the API test pass), db-migrate.mjs, deploy.sh
+scripts/                  check.mjs (the API test pass), db-migrate.mjs, deploy.sh, local-db.mjs, db-pull-prod.mjs,
+                          import-knowledge.mjs
 public/                   brand assets
 ```

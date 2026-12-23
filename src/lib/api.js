@@ -52,6 +52,12 @@ export const brandsApi = {
   remove: (brandId) => send('DELETE', `/api/brands/${id(brandId)}`).then(parse),
   setMembers: (brandId, userIds) => send('PUT', `/api/brands/${id(brandId)}/members`, { userIds }).then(parse),
 };
+export const knowledgeApi = {
+  get: (brandId) => get(`/api/brands/${id(brandId)}/knowledge`),
+  update: (brandId, knowledge) => send('PUT', `/api/brands/${id(brandId)}/knowledge`, { knowledge }).then(parse),
+  source: (brandId, sourceId) => get(`/api/brands/${id(brandId)}/knowledge/${id(sourceId)}`),
+  removeSource: (brandId, sourceId) => send('DELETE', `/api/brands/${id(brandId)}/knowledge/${id(sourceId)}`).then(parse),
+};
 export const checklistApi = {
   get: (brandId) => get(`/api/brands/${id(brandId)}/checklist`),
   setDone: (brandId, key, done) => send('PATCH', `/api/brands/${id(brandId)}/checklist`, { key, done }).then(parse),
@@ -60,6 +66,9 @@ export const checklistApi = {
 };
 export const teamApi = {
   list: () => get('/api/team'),
+  add: (data) => send('POST', '/api/team', data).then(parse),
+  update: (userId, data) => send('PATCH', `/api/team/${id(userId)}`, data).then(parse),
+  remove: (userId) => send('DELETE', `/api/team/${id(userId)}`).then(parse),
   setBrands: (userId, brandIds) => send('PUT', `/api/team/${id(userId)}/brands`, { brandIds }).then(parse),
 };
 

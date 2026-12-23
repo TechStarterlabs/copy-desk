@@ -10,6 +10,7 @@ import { Avatar, Badge, Banner, Button, buttonClass, Card, ConfirmDialog, EmptyS
 import { StatusPill } from '@/components/brands/BrandCard.jsx';
 import BrandForm from '@/components/brands/BrandForm.jsx';
 import GuidelineCard from '@/components/brands/GuidelineCard.jsx';
+import KnowledgeCard from '@/components/brands/KnowledgeCard.jsx';
 import { useUser } from '@/components/layout/Root.jsx';
 
 // One brand (admins): brief, people and guidelines. Admin controls only for effective admins;
@@ -167,6 +168,7 @@ export default function BrandDetail({ brandId }) {
         <GuidelineCard brand={brand} admin={admin} onBriefChanged={load} onWorkingChange={setAiJob} />
         </div>
 
+        <KnowledgeCard brand={brand} admin={admin} />
       </div>
 
       {dialog === 'edit' && (

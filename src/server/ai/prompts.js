@@ -19,7 +19,7 @@ export const systemPrompt = () => readPrompt('system.md');
 export const outputRules = () => readPrompt('output-rules.md');
 
 /** The brand the conversation is about, as the model sees it (also given to the refine step). */
-export function brandContext({ brand, user, guideline = '', audits = '' }) {
+export function brandContext({ brand, user, knowledge = '', guideline = '', audits = '' }) {
   const lines = [
     `# Brand: ${brand.name}`,
     `Client: ${brand.client || 'not set'}`,
@@ -28,6 +28,7 @@ export function brandContext({ brand, user, guideline = '', audits = '' }) {
     '## Brief',
     brand.brief || '(No brief has been written for this brand yet.)',
   ];
+  if (knowledge) lines.push('', '## Brand knowledge (what the team learned working on this brand: voice, rules, approved copy, client feedback)', knowledge);
   if (guideline) lines.push('', '## Brand guidelines', guideline);
   if (audits) lines.push('', '## Latest audit results (made by the team with real data from the website)', audits);
   lines.push('', `## Who you are talking to`, `${user.name}${user.designation ? `, ${user.designation}` : ''} at The Starter Labs (copy team).`);

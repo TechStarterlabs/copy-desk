@@ -17,6 +17,7 @@
     "db:studio": "prisma studio",
     "db:local": "node scripts/local-db.mjs",
     "db:pull-prod": "node scripts/db-pull-prod.mjs",
+    "import:knowledge": "node scripts/import-knowledge.mjs",
     "check": "node scripts/check.mjs"
   },
   "dependencies": {

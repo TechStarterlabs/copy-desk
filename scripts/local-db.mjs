@@ -7,7 +7,10 @@ import EmbeddedPostgres from 'embedded-postgres';
 
 const PORT = Number(process.env.LOCAL_DB_PORT || 5432);
 const dir = new URL('../.local-db/', import.meta.url);
-const pg = new EmbeddedPostgres({ databaseDir: fileURLToPath(dir), user: 'postgres', password: 'postgres', port: PORT, persistent: true });
+const pg = new EmbeddedPostgres({ databaseDir: fileURLToPath(dir), user: 'postgres', password: 'postgres', port: PORT, persistent: true,
+  // UTF-8 like production (on Windows initdb would otherwise pick WIN1252, which can't store ₹ or Hindi).
+  initdbFlags: ['--encoding=UTF8', '--locale=C'],
+});
 
 if (!fs.existsSync(new URL('PG_VERSION', dir))) await pg.initialise();
 await pg.start();

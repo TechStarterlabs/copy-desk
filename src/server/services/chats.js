@@ -15,6 +15,7 @@ import { HttpError } from '@/server/http/errors.js';
 import { auditContext } from '@/server/services/audits.js';
 import { getBrand, visibleBrandWhere } from '@/server/services/brands.js';
 import { guidelineContext } from '@/server/services/guidelines.js';
+import { knowledgeContext } from '@/server/services/knowledge.js';
 import { parseId } from '@/server/utils/ids.js';
 import { isStopped } from '@/server/utils/stop.js';
 
@@ -188,7 +189,8 @@ export async function prepareTurn(user, id, rawContent) {
     history.unshift(m);
   }
   while (history.length && history[0].role !== 'user') history.shift();
-  const context = brandContext({ brand, user, guideline: await guidelineContext(brand.id), audits });
+  const [guideline, knowledge] = await Promise.all([guidelineContext(brand.id), knowledgeContext(brand.id)]);
+  const context = brandContext({ brand, user, knowledge, guideline, audits });
 
   const stop = new AbortController();
   const signal = stop.signal;

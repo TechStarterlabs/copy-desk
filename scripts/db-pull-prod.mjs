@@ -31,7 +31,7 @@ console.log(`Got ${(sql.length / 1024).toFixed(0)} KB. Replacing local database 
 const admin = new pg.Client({ connectionString: Object.assign(new URL(target), { pathname: '/postgres' }).toString() });
 await admin.connect();
 await admin.query(`DROP DATABASE IF EXISTS "${dbName}" WITH (FORCE)`);
-await admin.query(`CREATE DATABASE "${dbName}"`);
+await admin.query(`CREATE DATABASE "${dbName}" ENCODING 'UTF8' TEMPLATE template0`);
 await admin.end();
 
 const db = new pg.Client({ connectionString: target });
